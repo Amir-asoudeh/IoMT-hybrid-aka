@@ -1,0 +1,166 @@
+(* Formal Verification Model: Hybrid ECC + Kyber (ML-KEM) AKA Protocol for IoMT *)
+(* Tool: CryptoVerif 2.13 *)
+
+param N_U, N_HP.
+
+(* Types *)
+type G [bounded, large].
+type Z [bounded, large].
+
+type kem_seed [fixed, large].
+type kem_pk [bounded, large].
+type kem_sk [bounded, large].
+type kem_sec [fixed, large].
+type kem_ct [bounded, large].
+
+type mkey2 [fixed, large].
+type mkey4 [fixed, large].
+type mkey5 [fixed, large].
+type kdf_key [fixed, large].
+
+type session_key [fixed, large].
+type mac_t2 [bounded, large].
+type mac_t4 [bounded, large].
+type mac_t5 [bounded, large].
+type nonce [fixed, large].
+type timestamp [fixed, large].
+
+(* ECC Diffie-Hellman *)
+expand DH_basic(G, Z, g, exp, exp, mult).
+
+(* Kyber / ML-KEM Primitives *)
+fun kyber_pkgen(kem_seed): kem_pk [data].
+fun kyber_skgen(kem_seed): kem_sk.
+fun kyber_enc_ct(kem_pk, kem_sec): kem_ct [data].
+fun kyber_dec(kem_ct, kem_sk): kem_sec.
+
+equation forall s:kem_seed, k:kem_sec;
+    kyber_dec(kyber_enc_ct(kyber_pkgen(s), k), kyber_skgen(s)) = k.
+
+(* Hash, MAC, and KDF Primitives *)
+fun h_b(nonce, nonce): nonce.
+
+type m2_in_t [bounded].
+fun concat_m2(nonce, G, G, nonce, timestamp): m2_in_t [data].
+fun mac_m2(m2_in_t, mkey2): mac_t2.
+
+type m4_in_t [bounded].
+fun concat_m4(nonce, nonce, G, G, G, kem_pk, timestamp): m4_in_t [data].
+proba pMAC4.
+expand SUF_CMA_det_mac(mkey4, m4_in_t, mac_t4, mac_m4, check_m4, pMAC4).
+
+type m5_in_t [bounded].
+fun concat_m5(nonce, nonce, G, kem_sec, G, G, kem_pk, kem_ct, timestamp, timestamp): m5_in_t [data].
+proba pMAC5.
+expand SUF_CMA_det_mac(mkey5, m5_in_t, mac_t5, mac_m5, check_m5, pMAC5).
+
+type kdf_in_t [fixed].
+fun concat_kdf(nonce, nonce, G, kem_sec, G, G, kem_pk): kdf_in_t [data].
+proba pPRF_KDF.
+expand PRF_1(kdf_key, kdf_in_t, session_key, kdf_prf, pPRF_KDF).
+
+(* Masking Functions *)
+fun h1(G, nonce): nonce.
+fun xor_id(nonce, nonce): nonce.
+equation forall x:nonce, y:nonce; xor_id(x, xor_id(x, y)) = y.
+equation forall x:nonce, y:nonce; xor_id(xor_id(x, y), x) = y.
+
+fun h_m3(nonce, G): G.
+fun xor_G(G, G): G.
+equation forall x:G, y:G; xor_G(x, xor_G(x, y)) = y.
+
+(* Events and Security Queries *)
+event begin_HP(nonce, kem_pk).
+event end_U(nonce, kem_pk).
+event begin_U(nonce, kem_ct).
+event end_HP(nonce, kem_ct).
+
+query a:nonce, pk:kem_pk;
+     inj-event(end_U(a, pk)) ==> inj-event(begin_HP(a, pk)).
+
+query a:nonce, ct:kem_ct;
+     inj-event(end_HP(a, ct)) ==> inj-event(begin_U(a, ct)).
+
+query secret SK_U_sec.
+query secret SK_HP_sec.
+
+(* Channels *)
+channel c_setup, c_u1, c_u2, c_hp1, c_hp2, c_hp3, c_hp4.
+
+(* User Process (U_i) *)
+let processU(P_hp: G, h_ST: nonce, mk2: mkey2, mk4: mkey4, mk5: mkey5, kk: kdf_key) =
+    in(c_u1, ());
+    new T1: timestamp;
+    new PID_i: nonce;
+    new A_i: nonce;
+    let B_i: nonce = h_b(h_ST, A_i) in
+    new r1: Z;
+    let R_i: G = exp(g, r1) in
+    let K_i: G = exp(P_hp, r1) in
+    let M1: nonce = xor_id(h1(K_i, A_i), PID_i) in
+    let M2: mac_t2 = mac_m2(concat_m2(A_i, R_i, K_i, PID_i, T1), mk2) in
+    out(c_u1, (R_i, A_i, M1, M2, T1));
+
+    in(c_u2, (M3: G, M4: mac_t4, pk_ml: kem_pk, T2: timestamp));
+    let R_hp_prime: G = xor_G(h_m3(PID_i, R_i), M3) in
+    let K_hp_prime: G = exp(R_hp_prime, r1) in
+    if check_m4(concat_m4(A_i, PID_i, R_i, R_hp_prime, K_hp_prime, pk_ml, T2), mk4, M4) then
+    (
+        new k_ml: kem_sec;
+        let c_ml: kem_ct = kyber_enc_ct(pk_ml, k_ml) in
+        event end_U(A_i, pk_ml);
+        event begin_U(A_i, c_ml);
+        new T3: timestamp;
+        let M5: mac_t5 = mac_m5(concat_m5(A_i, PID_i, K_hp_prime, k_ml, R_i, R_hp_prime, pk_ml, c_ml, T2, T3), mk5) in
+        let SK_i: session_key = kdf_prf(kk, concat_kdf(A_i, PID_i, K_hp_prime, k_ml, R_i, R_hp_prime, pk_ml)) in
+        let SK_U_sec: session_key = SK_i in
+        out(c_u2, (c_ml, M5, T3))
+    ).
+
+(* Healthcare Provider Process (HP) *)
+let processHP(x_hp: Z, h_ST: nonce, mk2: mkey2, mk4: mkey4, mk5: mkey5, kk: kdf_key) =
+    in(c_hp1, (R_in: G, A_i: nonce, M1: nonce, M2: mac_t2, T1: timestamp));
+    let K_i_prime: G = exp(R_in, x_hp) in
+    let PID_star: nonce = xor_id(h1(K_i_prime, A_i), M1) in
+    let B_i_prime: nonce = h_b(h_ST, A_i) in
+    let M2_prime: mac_t2 = mac_m2(concat_m2(A_i, R_in, K_i_prime, PID_star, T1), mk2) in
+    if M2_prime = M2 then
+    (
+        new s_ml: kem_seed;
+        let pk_ml: kem_pk = kyber_pkgen(s_ml) in
+        let sk_ml: kem_sk = kyber_skgen(s_ml) in
+        new r2: Z;
+        let R_hp: G = exp(g, r2) in
+        let K_hp: G = exp(R_in, r2) in
+        let M3: G = xor_G(h_m3(PID_star, R_in), R_hp) in
+        event begin_HP(A_i, pk_ml);
+        new T2: timestamp;
+        let M4: mac_t4 = mac_m4(concat_m4(A_i, PID_star, R_in, R_hp, K_hp, pk_ml, T2), mk4) in
+        out(c_hp2, (M3, M4, pk_ml, T2));
+
+        in(c_hp3, (c_ml: kem_ct, M5: mac_t5, T3: timestamp));
+        let k_ml_prime: kem_sec = kyber_dec(c_ml, sk_ml) in
+        if check_m5(concat_m5(A_i, PID_star, K_hp, k_ml_prime, R_in, R_hp, pk_ml, c_ml, T2, T3), mk5, M5) then
+        (
+            event end_HP(A_i, c_ml);
+            let SK_hp: session_key = kdf_prf(kk, concat_kdf(A_i, PID_star, K_hp, k_ml_prime, R_in, R_hp, pk_ml)) in
+            let SK_HP_sec: session_key = SK_hp in
+            out(c_hp4, ())
+        )
+    ).
+
+(* Main Process *)
+process
+    in(c_setup, ());
+    new x_hp: Z;
+    let P_hp: G = exp(g, x_hp) in
+    new h_ST: nonce;
+    new mk2: mkey2;
+    new mk4: mkey4;
+    new mk5: mkey5;
+    new kk: kdf_key;
+    out(c_setup, P_hp);
+    (
+        (! i_U <= N_U processU(P_hp, h_ST, mk2, mk4, mk5, kk)) |
+        (! i_HP <= N_HP processHP(x_hp, h_ST, mk2, mk4, mk5, kk))
+    )
