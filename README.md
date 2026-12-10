@@ -1,4 +1,4 @@
-# Hybrid ECC-Kyber IoMT Authentication Protocol Verification
+**# Hybrid ECC-Kyber IoMT Authentication Protocol Verification
 
 ## Overview
 This repository contains the formal security verification and performance evaluation of a lightweight hybrid post-quantum Authentication and Key Agreement (AKA) protocol for **Internet of Medical Things (IoMT)** environments using **CryptoVerif 2.13** and **Python**. The proposed protocol integrates classical **Elliptic Curve Cryptography (ECC P-256)** with **CRYSTALS-Kyber (ML-KEM-512)** and a **Key Distribution Center (KDC)** to provide mutually authenticated, quantum-resistant session key agreement between a User ($U_i$) and a Healthcare Provider (HP).
@@ -113,3 +113,4 @@ python benchmark.py
 
 ## 📄 License
 This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+**
