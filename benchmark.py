@@ -319,10 +319,10 @@ def main():
     print(f"  T_kd   (ML-KEM-512 Decaps): {t_kd:.4f} ms")
 
     schemes = [
-        ("Damir et al. [24]", 9 * t_h + t_kk + t_ke + t_kd + 2 * t_se, 9 * t_h + t_ke + t_kd + 2 * t_se),
-        ("Seyhan et al. [25]", 3 * t_h + t_kk + t_kd, 3 * t_h + t_ke),
-        ("Wen et al. [26]", 6 * t_h + t_kk + t_ke + t_kd + t_fe, 6 * t_h + t_ke + t_kd),
-        ("Chen et al. [27]", 7 * t_h + t_kk + t_ke + t_kd, 5 * t_h + t_ke + t_kd),
+        ("Damir et al. [31]", 9 * t_h + t_kk + t_ke + t_kd + 2 * t_se, 9 * t_h + t_ke + t_kd + 2 * t_se),
+        ("Seyhan et al. [32]", 3 * t_h + t_kk + t_kd, 3 * t_h + t_ke),
+        ("Wen et al. [33]", 6 * t_h + t_kk + t_ke + t_kd + t_fe, 6 * t_h + t_ke + t_kd),
+        ("Chen et al. [34]", 7 * t_h + t_kk + t_ke + t_kd, 5 * t_h + t_ke + t_kd),
         ("Ours (Hybrid)", 5 * t_h + 3 * t_hmac + t_hkdf + 3 * t_ecc + t_ke,
          4 * t_h + 3 * t_hmac + t_hkdf + 3 * t_ecc + t_kk + t_kd),
     ]
